@@ -36,6 +36,21 @@ jobs:
         run: |
           set -euo pipefail
           python3 -I .github/prepare.py FETCH_HEAD "$RUNNER_TEMP/export" | tee -a "$GITHUB_OUTPUT"
+      - name: Require upstream checks for the exact source commit
+        env:
+          SOURCE: ${{ steps.build.outputs.source }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          endpoint="repos/MedgeAI/wetlab-record-audit/actions/workflows/handoff.yml/runs?branch=main&event=push&head_sha=$SOURCE&per_page=1"
+          for attempt in 1 2 3 4; do
+            result=$(gh api "$endpoint" --jq '.workflow_runs[0].conclusion // "pending"')
+            if [[ "$result" == success ]]; then exit 0; fi
+            if [[ "$result" != pending ]]; then break; fi
+            sleep 10
+          done
+          echo "::error::Handoff checks for $SOURCE are $result. Keeping the previous release."
+          exit 1
       - name: Publish a fast-forward update and verify the downloadable asset
         env:
           GH_TOKEN: ${{ github.token }}
@@ -59,7 +74,7 @@ jobs:
           if ! gh release view "$TAG" --json tagName >/dev/null 2>&1; then
             gh release create "$TAG" "$local_file" --target "$(git rev-parse HEAD)" --latest \
               --title "供方交接 Skill · ${SHA256:0:12}" \
-              --notes "仅含供方技能的 8 个文件。源版本 MedgeAI/wetlab-record-audit@$SOURCE 。SHA-256 $SHA256 。"
+              --notes "仅含供方整理与交接工具。源版本 MedgeAI/wetlab-record-audit@$SOURCE 。SHA-256 $SHA256 。"
           else
             if ! gh release view "$TAG" --json assets --jq '.assets[].name' | grep -Fxq "$archive"; then
               gh release upload "$TAG" "$local_file"

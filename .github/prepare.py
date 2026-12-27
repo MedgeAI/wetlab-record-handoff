@@ -12,7 +12,7 @@ SKILL = "wetlab-record-handoff"
 PREFIX = "skills/" + SKILL + "/"
 ENTRY = ("SKILL.md", "agents/openai.yaml")
 SHARED = (
-    "scripts/start.py", "scripts/record_format.py", "scripts/delivery_fields.py",
+    "scripts/start.py", "scripts/finish.py", "scripts/record_format.py", "scripts/delivery_fields.py",
     "scripts/preflight.py", "references/meta.schema.json", "references/schema.md",
 )
 FILES = sorted(ENTRY + SHARED)
