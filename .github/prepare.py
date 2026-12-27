@@ -3,6 +3,7 @@ import argparse
 import ast
 import hashlib
 import json
+import os
 import subprocess
 from pathlib import Path
 from zipfile import ZipFile, ZipInfo
@@ -50,9 +51,26 @@ def load_files(revision):
     return files
 
 
+def public_check(files, revision):
+    """Only publish the tested export and its matching one-line entry point."""
+    prompt = (ROOT / "handoff.txt").read_text(encoding="utf-8").strip()
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    if (not prompt or len(prompt.splitlines()) != 1 or prompt not in readme
+            or "https://github.com/MedgeAI/" + SKILL not in prompt or "交接.zip" not in prompt):
+        raise ValueError("Check the one-line usage example and README")
+    origin = os.environ.get("PACKAGE_SOURCE", "").strip().casefold()
+    blocked = [revision[:12]]
+    if origin:
+        blocked.append(origin)
+    for body in (prompt, readme, *(raw.decode("utf-8") for raw in files.values())):
+        if any(term in body.casefold() for term in blocked):
+            raise ValueError("Unrelated reference found in public files")
+
+
 def prepare(source, directory):
     revision = git("rev-parse", "--verify", source + "^{commit}").decode().strip()
     files = load_files(revision)
+    public_check(files, revision)
     # Never run upstream code here. Only the explicitly listed regular files can be staged.
     for path in FILES:
         dest = ROOT / path
@@ -76,7 +94,6 @@ def prepare(source, directory):
             entry.external_attr = 0o100644 << 16
             bundle.writestr(entry, files[name])
     digest = hashlib.sha256(output.read_bytes()).hexdigest()
-    print("source=" + revision)
     print("sha256=" + digest)
     print("tag=handoff-" + digest[:16])
     print("changed=" + ("true" if staged else "false"))

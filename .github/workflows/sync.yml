@@ -1,4 +1,4 @@
-name: Sync supplier skill
+name: Publish handoff tool
 
 on:
   schedule:
@@ -9,6 +9,8 @@ on:
     paths:
       - '.github/prepare.py'
       - '.github/workflows/sync.yml'
+      - 'handoff.txt'
+      - 'README.md'
 
 permissions:
   contents: write
@@ -23,39 +25,52 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 6
     steps:
-      - name: Read public repositories
+      - name: Load the current distribution
         run: |
           set -euo pipefail
           git init --quiet
-          git remote add origin https://github.com/MedgeAI/wetlab-record-handoff.git
+          git remote add origin "https://github.com/$GITHUB_REPOSITORY.git"
           git fetch --quiet --no-tags --depth=1 origin refs/heads/main
           git checkout --quiet --detach FETCH_HEAD
-          git fetch --quiet --no-tags --depth=1 https://github.com/MedgeAI/wetlab-record-audit.git refs/heads/main
-      - name: Verify the allowlist and build a clean ZIP
+      - name: Verify the tested revision and build the distribution
         id: build
-        run: |
-          set -euo pipefail
-          python3 -I .github/prepare.py FETCH_HEAD "$RUNNER_TEMP/export" | tee -a "$GITHUB_OUTPUT"
-      - name: Require upstream checks for the exact source commit
         env:
-          SOURCE: ${{ steps.build.outputs.source }}
+          PACKAGE_SOURCE: ${{ secrets.PACKAGE_SOURCE }}
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          endpoint="repos/MedgeAI/wetlab-record-audit/actions/workflows/handoff.yml/runs?branch=main&event=push&head_sha=$SOURCE&per_page=1"
+          if [[ ! "$PACKAGE_SOURCE" =~ ^[a-zA-Z0-9][a-zA-Z0-9_.-]*$ ]]; then
+            echo "::error::Check the package source setting."
+            exit 1
+          fi
+          repo="$GITHUB_REPOSITORY_OWNER/$PACKAGE_SOURCE"
+          if ! git fetch --quiet --no-tags --depth=1 "https://github.com/$repo.git" refs/heads/main 2>"$RUNNER_TEMP/fetch.log"; then
+            echo "::error::Cannot read the package source. No release was made."
+            exit 1
+          fi
+          revision=$(git rev-parse --verify 'FETCH_HEAD^{commit}')
+          endpoint="repos/$repo/actions/workflows/handoff.yml/runs?branch=main&event=push&head_sha=$revision&per_page=1"
           for attempt in 1 2 3 4; do
-            result=$(gh api "$endpoint" --jq '.workflow_runs[0].conclusion // "pending"')
-            if [[ "$result" == success ]]; then exit 0; fi
+            if ! result=$(gh api "$endpoint" --jq '.workflow_runs[0].conclusion // "pending"' 2>"$RUNNER_TEMP/check.log"); then
+              echo "::error::Unable to verify the test run."
+              exit 1
+            fi
             if [[ "$result" != pending ]]; then break; fi
             sleep 10
           done
-          echo "::error::Handoff checks for $SOURCE are $result. Keeping the previous release."
-          exit 1
-      - name: Publish a fast-forward update and verify the downloadable asset
+          if [[ "$result" != success ]]; then
+            echo "::error::Required checks have not passed. Keeping the previous release."
+            exit 1
+          fi
+          if ! python3 -I .github/prepare.py "$revision" "$RUNNER_TEMP/export" >"$RUNNER_TEMP/manifest" 2>"$RUNNER_TEMP/build.log"; then
+            echo "::error::Check the package allowlist, shared files and public usage text."
+            exit 1
+          fi
+          cat "$RUNNER_TEMP/manifest" >> "$GITHUB_OUTPUT"
+      - name: Publish and verify the download
         env:
           GH_TOKEN: ${{ github.token }}
-          GH_REPO: MedgeAI/wetlab-record-handoff
-          SOURCE: ${{ steps.build.outputs.source }}
+          GH_REPO: ${{ github.repository }}
           TAG: ${{ steps.build.outputs.tag }}
           SHA256: ${{ steps.build.outputs.sha256 }}
           CHANGED: ${{ steps.build.outputs.changed }}
@@ -64,7 +79,7 @@ jobs:
           if [[ "$CHANGED" == true ]]; then
             git config user.name 'github-actions[bot]'
             git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-            git commit -m "Sync supplier skill from MedgeAI/wetlab-record-audit@${SOURCE:0:12}"
+            git commit -m "更新交接工具 · ${SHA256:0:12}"
             gh auth setup-git
             git push origin HEAD:refs/heads/main
           fi
@@ -73,8 +88,8 @@ jobs:
           latest=$(gh api "repos/$GH_REPO/releases" --jq '[.[] | select(.draft == false and .prerelease == false)][0].tag_name // ""')
           if ! gh release view "$TAG" --json tagName >/dev/null 2>&1; then
             gh release create "$TAG" "$local_file" --target "$(git rev-parse HEAD)" --latest \
-              --title "供方交接 Skill · ${SHA256:0:12}" \
-              --notes "仅含供方整理与交接工具。源版本 MedgeAI/wetlab-record-audit@$SOURCE 。SHA-256 $SHA256 。"
+              --title "实验资料交接工具 · ${SHA256:0:12}" \
+              --notes "选定原始数据目录，将[这句话](https://github.com/$GH_REPO/blob/main/handoff.txt)复制给助手，即可在本地整理并校验交接包。下载文件的 SHA-256 为 $SHA256。"
           else
             if ! gh release view "$TAG" --json assets --jq '.assets[].name' | grep -Fxq "$archive"; then
               gh release upload "$TAG" "$local_file"
