@@ -52,12 +52,12 @@ def load_files(revision):
 
 
 def public_check(files, revision):
-    """Only publish the tested export and its matching one-line entry point."""
+    """Only publish the tested export and its matching quick start."""
     prompt = (ROOT / "handoff.txt").read_text(encoding="utf-8").strip()
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
-    if (not prompt or len(prompt.splitlines()) != 1 or prompt not in readme
+    if (not prompt or readme.count("```text\n" + prompt + "\n```") != 1
             or "https://github.com/MedgeAI/" + SKILL not in prompt or "交接.zip" not in prompt):
-        raise ValueError("Check the one-line usage example and README")
+        raise ValueError("Check the quick start and README")
     origin = os.environ.get("PACKAGE_SOURCE", "").strip().casefold()
     blocked = [revision[:12]]
     if origin:

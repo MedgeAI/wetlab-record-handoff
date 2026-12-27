@@ -89,7 +89,7 @@ jobs:
           if ! gh release view "$TAG" --json tagName >/dev/null 2>&1; then
             gh release create "$TAG" "$local_file" --target "$(git rev-parse HEAD)" --latest \
               --title "实验资料交接工具 · ${SHA256:0:12}" \
-              --notes "选定原始数据目录，将[这句话](https://github.com/$GH_REPO/blob/main/handoff.txt)复制给助手，即可在本地整理并校验交接包。下载文件的 SHA-256 为 $SHA256。"
+              --notes "选定原始数据目录，将[这段提示词](https://github.com/$GH_REPO/blob/main/handoff.txt)复制给助手，即可在本地整理并校验交接包。下载文件的 SHA-256 为 $SHA256。"
           else
             if ! gh release view "$TAG" --json assets --jq '.assets[].name' | grep -Fxq "$archive"; then
               gh release upload "$TAG" "$local_file"
