@@ -1,0 +1,4 @@
+interface:
+  display_name: "整理实验资料并生成交接包"
+  short_description: "对照原件核对问题、实际过程、结果和出处，说明资料缺口，生成交接包"
+  default_prompt: "请用 $wetlab-record-handoff 在本地整理并校验我选定的原始数据目录，保留原件，不上传资料，生成交接.zip 并告诉我保存位置。"
